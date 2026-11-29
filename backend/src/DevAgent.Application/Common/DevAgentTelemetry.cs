@@ -11,7 +11,6 @@ public static class DevAgentTelemetry
 {
     public const string SourceName = "DevAgent";
     public const string TaskIdTag = "devagent.task_id";
-    public const string ExecutionIdTag = "devagent.execution_id";
     public const string JobIdTag = "devagent.job_id";
 
     public static readonly ActivitySource ActivitySource = new(SourceName);

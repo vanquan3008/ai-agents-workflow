@@ -144,17 +144,6 @@ public sealed partial class User : AggregateRoot<UserId>
         Raise(new UserSessionsInvalidated(Id, Guard.Utc(now, "now")));
     }
 
-    public void LinkIdentity(IdentityProvider provider, string externalId, DateTimeOffset now)
-    {
-        var id = Guard.NotEmpty(externalId, "external_id", 200);
-        if (_identities.Any(i => i.Provider == provider))
-        {
-            throw new DomainException("user.identity_already_linked", $"Người dùng đã liên kết {provider}.");
-        }
-
-        _identities.Add(new ExternalIdentity(provider, id, Guard.Utc(now, "linked_at")));
-    }
-
     private static string NewStamp() => Guid.NewGuid().ToString("N");
 
     [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$", RegexOptions.CultureInvariant)]

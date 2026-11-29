@@ -1,5 +1,4 @@
 using DevAgent.Domain.Common;
-using DevAgent.Domain.Departments;
 
 namespace DevAgent.Domain.Departments.Repositories;
 

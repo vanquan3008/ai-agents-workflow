@@ -12,24 +12,15 @@ using DevAgent.Application.Features.Executions;
 using DevAgent.Application.Features.Projects;
 using DevAgent.Application.Features.Tasks;
 using DevAgent.Application.Options;
-using DevAgent.Domain.Agents;
 using DevAgent.Domain.Agents.Repositories;
-using DevAgent.Domain.Approvals;
 using DevAgent.Domain.Approvals.Repositories;
-using DevAgent.Domain.Auditing;
 using DevAgent.Domain.Auditing.Repositories;
 using DevAgent.Domain.Departments.Repositories;
-using DevAgent.Domain.Executions;
 using DevAgent.Domain.Executions.Repositories;
-using DevAgent.Domain.Projects;
 using DevAgent.Domain.Projects.Repositories;
-using DevAgent.Domain.Repositories;
 using DevAgent.Domain.Repositories.Repositories;
-using DevAgent.Domain.Tasks;
 using DevAgent.Domain.Tasks.Repositories;
-using DevAgent.Domain.Users;
 using DevAgent.Domain.Users.Repositories;
-using DevAgent.Domain.Workflows;
 using DevAgent.Domain.Workflows.Repositories;
 using DevAgent.Infrastructure.Ai;
 using DevAgent.Infrastructure.Events;
@@ -158,7 +149,7 @@ public static class DependencyInjection
 
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IProjectRepository, ProjectRepository>();
-        services.AddScoped<ICodeRepositoryRepository, CodeRepositoryRepository>();
+        services.AddScoped<ICodeRepositoryStore, EfCodeRepositoryStore>();
         services.AddScoped<ITaskRepository, TaskRepository>();
         services.AddScoped<IExecutionRepository, ExecutionRepository>();
         services.AddScoped<IApprovalRepository, ApprovalRepository>();
@@ -172,14 +163,15 @@ public static class DependencyInjection
 
         services.AddScoped<IProjectQueries, ProjectQueries>();
         services.AddScoped<ITaskQueries, TaskQueries>();
+        services.AddSingleton<ITaskStatusProbe, TaskStatusProbe>();
         services.AddScoped<IApprovalQueries, ApprovalQueries>();
         services.AddScoped<IExecutionQueries, ExecutionQueries>();
         services.AddScoped<IDepartmentQueries, DepartmentQueries>();
         services.AddSingleton<DepartmentRevisionCache>();
 
-        services.AddScoped<PostgresJobQueue>();
-        services.AddScoped<IJobQueue>(sp => sp.GetRequiredService<PostgresJobQueue>());
-        services.AddScoped<IJobStore>(sp => sp.GetRequiredService<PostgresJobQueue>());
+        services.AddScoped<IJobQueue, PostgresJobQueue>();
+        services.AddScoped<IJobStore, PostgresJobLeaseStore>();
+        services.AddScoped<IDeadLetterJobStore, PostgresDeadLetterStore>();
 
         services.AddScoped<ITaskEventPublisher, PostgresTaskEventPublisher>();
         services.AddScoped<IRealtimeAccessRevoker, PostgresRealtimeAccessRevoker>();
@@ -233,7 +225,5 @@ public static class DependencyInjection
         {
             services.AddScoped<IChatNotifier, LoggingChatNotifier>();
         }
-
-        services.AddSingleton<ISandboxManager, UnavailableSandboxManager>();
     }
 }

@@ -2,16 +2,14 @@ using DevAgent.Application.Authorization;
 using DevAgent.Application.Common;
 using DevAgent.Domain.Common;
 using DevAgent.Domain.Projects;
-using DevAgent.Domain.Repositories;
 using DevAgent.Domain.Repositories.Repositories;
-using DevAgent.Domain.Workflows;
 using DevAgent.Domain.Workflows.Repositories;
 
 namespace DevAgent.Application.Features.Workflows;
 
 public sealed record ListWorkflowRevisionsQuery(Guid RepositoryId, int? Limit);
 
-internal sealed class ListWorkflowRevisionsHandler(ProjectAccess access, ICodeRepositoryRepository repositories, IWorkflowRevisionRepository revisions)
+internal sealed class ListWorkflowRevisionsHandler(ProjectAccess access, ICodeRepositoryStore repositories, IWorkflowRevisionRepository revisions)
     : IQueryHandler<ListWorkflowRevisionsQuery, IReadOnlyList<WorkflowRevisionDto>>
 {
     private const int DefaultLimit = 50;

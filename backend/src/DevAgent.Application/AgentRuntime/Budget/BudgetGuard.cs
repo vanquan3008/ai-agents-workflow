@@ -2,7 +2,6 @@ using System.Globalization;
 using DevAgent.Application.Abstractions.Ai;
 using DevAgent.Application.Options;
 using DevAgent.Domain.Common;
-using DevAgent.Domain.Executions;
 using DevAgent.Domain.Executions.Repositories;
 using Microsoft.Extensions.Options;
 

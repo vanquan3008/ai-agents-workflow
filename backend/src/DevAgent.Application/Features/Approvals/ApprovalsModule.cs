@@ -12,5 +12,7 @@ internal static class ApprovalsModule
         .AddScoped<ICommandHandler<DecideApprovalCommand, ApprovalDto>, DecideApprovalHandler>()
         .AddScoped<IQueryHandler<ListApprovalsQuery, PagedResult<ApprovalDto>>, ListApprovalsHandler>()
         .AddScoped<IQueryHandler<GetApprovalQuery, ApprovalDto>, GetApprovalHandler>()
+        .AddScoped<IQueryHandler<ListOverdueApprovalsQuery, IReadOnlyList<Guid>>, ListOverdueApprovalsHandler>()
+        .AddScoped<ICommandHandler<ExpireApprovalCommand, bool>, ExpireApprovalHandler>()
         .AddScoped<IDomainEventHandler<ApprovalDecided>, ApprovalDecidedHandler>();
 }

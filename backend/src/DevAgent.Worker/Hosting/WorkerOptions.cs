@@ -34,6 +34,29 @@ public sealed class WorkerOptions
     [Range(5, 3600)]
     public int DeadLetterScanIntervalSeconds { get; set; } = 15;
 
+    /// <summary>Maximum dead letters claimed per sweep.</summary>
+    [Range(1, 500)]
+    public int DeadLetterBatchSize { get; set; } = 20;
+
+    /// <summary>
+    /// How long a claimed dead letter stays hidden from other workers; must cover reconciling a whole batch,
+    /// since jobs in a batch are reconciled one after another.
+    /// </summary>
+    [Range(30, 3600)]
+    public int DeadLetterClaimSeconds { get; set; } = 300;
+
+    /// <summary>Delay before a dead letter whose reconciliation failed is claimed again.</summary>
+    [Range(0, 86_400)]
+    public int DeadLetterRetryDelaySeconds { get; set; } = 300;
+
+    /// <summary>Interval of the sweep that expires overdue approval requests.</summary>
+    [Range(5, 3600)]
+    public int ApprovalExpiryScanIntervalSeconds { get; set; } = 60;
+
+    /// <summary>Maximum approvals expired per sweep.</summary>
+    [Range(1, 500)]
+    public int ApprovalExpiryBatchSize { get; set; } = 50;
+
     /// <summary>How long shutdown waits for running jobs to finish.</summary>
     [Range(1, 600)]
     public int ShutdownGraceSeconds { get; set; } = 30;

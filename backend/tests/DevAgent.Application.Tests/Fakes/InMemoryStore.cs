@@ -28,8 +28,8 @@ namespace DevAgent.Application.Tests.Fakes;
 
 /// <summary>In-memory implementation of the application ports, enough to test use cases without a database.</summary>
 internal sealed class InMemoryStore :
-    IUnitOfWork, IUserRepository, IProjectRepository, ICodeRepositoryRepository, ITaskRepository,
-    IExecutionRepository, IApprovalRepository, IAgentInstanceRepository, IAuditLog, IJobQueue, IProjectQueries, IWorkflowRevisionRepository
+    IUnitOfWork, IUserRepository, IProjectRepository, ICodeRepositoryStore, ITaskRepository,
+    IExecutionRepository, IApprovalRepository, IAgentInstanceRepository, IAuditLog, IJobQueue, IProjectQueries, IWorkflowRevisionRepository, ITaskStatusProbe
 {
     public List<User> Users { get; } = [];
 
@@ -38,6 +38,9 @@ internal sealed class InMemoryStore :
     public List<CodeRepository> Repositories { get; } = [];
 
     public List<AgentTask> Tasks { get; } = [];
+
+    /// <summary>Overrides the committed status seen by <see cref="ITaskStatusProbe"/>, e.g. a cancel saved by another request.</summary>
+    public Func<TaskId, AgentTaskStatus?>? ProbedStatus { get; set; }
 
     public List<AgentExecution> Executions { get; } = [];
 
@@ -78,7 +81,7 @@ internal sealed class InMemoryStore :
 
     public void Add(Project project) => Projects.Add(project);
 
-    Task<CodeRepository?> ICodeRepositoryRepository.GetByIdAsync(RepositoryId id, CancellationToken cancellationToken) =>
+    Task<CodeRepository?> ICodeRepositoryStore.GetByIdAsync(RepositoryId id, CancellationToken cancellationToken) =>
         Task.FromResult(Repositories.FirstOrDefault(r => r.Id == id));
 
     public Task<bool> ExistsAsync(string owner, string name, CancellationToken cancellationToken) =>
@@ -92,6 +95,9 @@ internal sealed class InMemoryStore :
         Task.FromResult(Tasks.FirstOrDefault(t => t.ProjectId == projectId && t.IdempotencyKey == key));
 
     public void Add(AgentTask task) => Tasks.Add(task);
+
+    Task<AgentTaskStatus?> ITaskStatusProbe.GetStatusAsync(TaskId taskId, CancellationToken cancellationToken) =>
+        Task.FromResult(ProbedStatus is { } probe ? probe(taskId) : Tasks.FirstOrDefault(t => t.Id == taskId)?.Status);
 
     Task<AgentExecution?> IExecutionRepository.GetByIdAsync(ExecutionId id, CancellationToken cancellationToken) =>
         Task.FromResult(Executions.FirstOrDefault(e => e.Id == id));
@@ -119,6 +125,14 @@ internal sealed class InMemoryStore :
     public void Add(AgentExecution execution) => Executions.Add(execution);
 
     Task<Approval?> IApprovalRepository.GetByIdAsync(ApprovalId id, CancellationToken cancellationToken) => Task.FromResult(Approvals.FirstOrDefault(a => a.Id == id));
+
+    Task<IReadOnlyList<ApprovalId>> IApprovalRepository.ListOverduePendingAsync(DateTimeOffset now, int maxCount, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ApprovalId>>(Approvals
+            .Where(a => a.Status == ApprovalStatus.Pending && a.ExpiresAt <= now)
+            .OrderBy(a => a.ExpiresAt)
+            .Take(maxCount)
+            .Select(a => a.Id)
+            .ToArray());
 
     public Task<IReadOnlyList<Approval>> ListOpenByTaskAsync(TaskId taskId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<Approval>>(Approvals

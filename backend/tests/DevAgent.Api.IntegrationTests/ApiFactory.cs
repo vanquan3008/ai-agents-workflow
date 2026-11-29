@@ -1,7 +1,6 @@
 using System.Net.Http.Headers;
 using DevAgent.Application.Abstractions.Security;
 using DevAgent.Domain.Common;
-using DevAgent.Domain.Users;
 using DevAgent.Domain.Users.Repositories;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;

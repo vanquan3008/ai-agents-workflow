@@ -1,8 +1,10 @@
 using System.Text.Json;
 using DevAgent.Application.Abstractions.Messaging;
 using DevAgent.Application.AgentRuntime.Orchestration;
+using DevAgent.Application.Common;
 using DevAgent.Application.Features.Tasks;
 using DevAgent.Domain.Common;
+using DevAgent.Domain.Tasks;
 using Microsoft.Extensions.Logging;
 
 namespace DevAgent.Application.AgentRuntime.Jobs;
@@ -32,10 +34,11 @@ internal sealed partial class ProcessTaskJobHandler(
         ArgumentNullException.ThrowIfNull(job);
         var taskId = ParseTaskId(job.PayloadJson, job.Id);
         LogDeadLetter(logger, taskId, job.Attempt, job.LastError);
-        await orchestrator.MarkFailedAsync(
-            taskId,
+        // The queue keeps up to 8000 characters of error history; an over-long reason would make every sweep fail.
+        var reason = TextLimits.Truncate(
             $"Xử lý thất bại sau {job.Attempt}/{job.MaxAttempts} lần thử: {job.LastError ?? "không rõ lỗi"}",
-            cancellationToken);
+            AgentTask.MaxStatusReasonLength);
+        await orchestrator.MarkFailedAsync(taskId, reason, cancellationToken);
     }
 
     private static TaskId ParseTaskId(string payload, Guid jobId) =>

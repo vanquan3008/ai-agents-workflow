@@ -4,6 +4,8 @@ DevAgent is a pilot platform for coordinating AI-assisted software maintenance. 
 
 ## Current architecture
 
+See the [repository structure guide](docs/REPOSITORY_STRUCTURE.md) for folder responsibilities, entry points, and where to make changes.
+
 ```mermaid
 flowchart LR
     User["Project member"] --> Web["React dashboard"]

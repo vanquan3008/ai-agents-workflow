@@ -78,12 +78,6 @@ public sealed class ProjectAccess(
         return Error.Forbidden();
     }
 
-    public async Task<Result<UserId>> RequireAuthenticatedAsync(CancellationToken cancellationToken)
-    {
-        var user = await CurrentActiveUserAsync(cancellationToken);
-        return user is null ? Error.Unauthorized() : user.Id;
-    }
-
     public async Task<Result<User>> RequireSuperAdminAsync(string action, CancellationToken cancellationToken)
     {
         var user = await CurrentActiveUserAsync(cancellationToken);

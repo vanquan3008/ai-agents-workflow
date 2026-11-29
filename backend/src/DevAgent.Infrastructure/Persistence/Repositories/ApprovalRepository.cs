@@ -15,5 +15,13 @@ internal sealed class ApprovalRepository(DevAgentDbContext context) : IApprovalR
             .Where(a => a.TaskId == taskId && (a.Status == ApprovalStatus.Pending || a.Status == ApprovalStatus.Approved))
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<ApprovalId>> ListOverduePendingAsync(DateTimeOffset now, int maxCount, CancellationToken cancellationToken) =>
+        await context.Approvals.AsNoTracking()
+            .Where(a => a.Status == ApprovalStatus.Pending && a.ExpiresAt <= now)
+            .OrderBy(a => a.ExpiresAt)
+            .Take(maxCount)
+            .Select(a => a.Id)
+            .ToListAsync(cancellationToken);
+
     public void Add(Approval approval) => context.Approvals.Add(approval);
 }

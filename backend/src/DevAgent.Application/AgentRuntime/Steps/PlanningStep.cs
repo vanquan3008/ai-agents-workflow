@@ -3,13 +3,13 @@ using DevAgent.Application.Abstractions.Integrations;
 using DevAgent.Application.Abstractions.Messaging;
 using DevAgent.Application.Abstractions.Persistence;
 using DevAgent.Application.AgentRuntime.Budget;
+using DevAgent.Application.AgentRuntime.Execution;
 using DevAgent.Application.AgentRuntime.Planner;
 using DevAgent.Application.Common;
 using DevAgent.Application.Features.Tasks;
 using DevAgent.Application.Options;
 using DevAgent.Domain.Approvals;
 using DevAgent.Domain.Approvals.Repositories;
-using DevAgent.Domain.Common;
 using DevAgent.Domain.Executions;
 using DevAgent.Domain.Executions.Repositories;
 using DevAgent.Domain.Policies;
@@ -31,6 +31,7 @@ internal sealed class PlanningStep(
     ISourceControlGateway sourceControl,
     IPlannerAgent planner,
     BudgetGuard budget,
+    TaskRunMonitor runMonitor,
     IOptions<AgentLimitsOptions> limits,
     TimeProvider clock) : IWorkflowStep
 {
@@ -78,15 +79,23 @@ internal sealed class PlanningStep(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         PlannerResult result;
-        try
+        await using (var watch = runMonitor.Watch(task, cancellationToken))
         {
-            result = await planner.ExecuteAsync(draft with { MaxOutputTokens = grant.MaxOutputTokens }, cancellationToken);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            execution.Fail(ex.Message, clock.GetUtcNow());
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            throw;
+            try
+            {
+                result = await planner.ExecuteAsync(draft with { MaxOutputTokens = grant.MaxOutputTokens }, watch.Token);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && watch.StopReason is { } stop)
+            {
+                await StopAsync(task, execution, stop, options.TaskTimeoutMinutes, cancellationToken);
+                return;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                execution.Fail(TextLimits.Truncate(ex.Message, AgentExecution.MaxErrorLength), clock.GetUtcNow());
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+                throw;
+            }
         }
 
         // Record cost before touching the task so it is saved even if the task is cancelled concurrently.
@@ -97,7 +106,7 @@ internal sealed class PlanningStep(
         var now = clock.GetUtcNow();
         if (result.Response.StopReason == ModelStopReason.Refusal)
         {
-            execution.Fail($"Model từ chối yêu cầu: {result.Response.StopDetail ?? "không rõ lý do"}.", now);
+            execution.Fail(TextLimits.Truncate($"Model từ chối yêu cầu: {result.Response.StopDetail ?? "không rõ lý do"}.", AgentExecution.MaxErrorLength), now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             task.Block("Model từ chối lập kế hoạch cho yêu cầu này; cần người phụ trách xem xét.", StepActors.Planner, now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -109,7 +118,7 @@ internal sealed class PlanningStep(
             var reason = result.Response.StopReason == ModelStopReason.MaxTokens
                 ? $"Kế hoạch bị cắt do chạm trần {grant.MaxOutputTokens} token đầu ra."
                 : result.ParseError ?? "Không đọc được kế hoạch.";
-            execution.Fail(reason, now);
+            execution.Fail(TextLimits.Truncate(reason, AgentExecution.MaxErrorLength), now);
             await jobQueue.EnqueueAsync(RetryJob(task, attempt), cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             return;
@@ -146,6 +155,26 @@ internal sealed class PlanningStep(
                 : decision;
             approvals.Add(Approval.ForPlan(task.Id, plan.Version, approvalDecision, now, TimeSpan.FromHours(options.ApprovalTtlHours)));
             task.WaitForApproval(ApprovalReason(decision, plan.Version, task.WorkflowVersion), StepActors.Orchestrator, now);
+        }
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Closes the execution when the watch stopped the model call. Usage of the interrupted call is unknown and stays at
+    /// the reservation recorded before the call. A cancelled task is left as the cancelling request saved it.
+    /// </summary>
+    private async Task StopAsync(AgentTask task, AgentExecution execution, TaskRunStop stop, int timeoutMinutes, CancellationToken cancellationToken)
+    {
+        var now = clock.GetUtcNow();
+        if (stop == TaskRunStop.Deadline)
+        {
+            execution.TimeOut(now);
+            task.TimeOut($"Vượt thời gian xử lý tối đa {timeoutMinutes} phút trong lúc chờ Planner.", now);
+        }
+        else
+        {
+            execution.Cancel(now);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

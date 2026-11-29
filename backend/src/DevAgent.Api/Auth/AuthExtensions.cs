@@ -1,6 +1,5 @@
 using DevAgent.Application.Abstractions.Security;
 using DevAgent.Domain.Common;
-using DevAgent.Domain.Users;
 using DevAgent.Domain.Users.Repositories;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Options;

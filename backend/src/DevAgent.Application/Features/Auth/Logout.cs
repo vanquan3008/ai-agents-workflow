@@ -1,7 +1,6 @@
 using DevAgent.Application.Abstractions.Persistence;
 using DevAgent.Application.Abstractions.Security;
 using DevAgent.Application.Common;
-using DevAgent.Domain.Users;
 using DevAgent.Domain.Users.Repositories;
 
 namespace DevAgent.Application.Features.Auth;

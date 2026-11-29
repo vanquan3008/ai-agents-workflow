@@ -7,7 +7,6 @@ using DevAgent.Application.Features.Tasks;
 using DevAgent.Application.Options;
 using DevAgent.Domain.Approvals;
 using DevAgent.Domain.Common;
-using DevAgent.Domain.Repositories;
 using DevAgent.Domain.Repositories.Repositories;
 using DevAgent.Domain.Tasks;
 using DevAgent.Domain.Tasks.Repositories;
@@ -23,7 +22,7 @@ namespace DevAgent.Application.Features.Notifications;
 /// </summary>
 internal sealed partial class NotificationJobHandler(
     ITaskRepository tasks,
-    ICodeRepositoryRepository repositories,
+    ICodeRepositoryStore repositories,
     ITaskQueries taskQueries,
     IApprovalQueries approvalQueries,
     IChatNotifier notifier,

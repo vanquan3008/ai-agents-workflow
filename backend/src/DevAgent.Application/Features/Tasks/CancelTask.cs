@@ -1,7 +1,6 @@
 using DevAgent.Application.Abstractions.Persistence;
 using DevAgent.Application.Authorization;
 using DevAgent.Application.Common;
-using DevAgent.Domain.Approvals;
 using DevAgent.Domain.Approvals.Repositories;
 using DevAgent.Domain.Auditing;
 using DevAgent.Domain.Auditing.Repositories;

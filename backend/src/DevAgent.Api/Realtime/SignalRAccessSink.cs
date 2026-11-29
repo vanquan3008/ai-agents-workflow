@@ -1,5 +1,4 @@
 using DevAgent.Application.Abstractions.Realtime;
-using DevAgent.Infrastructure.Realtime;
 using Microsoft.AspNetCore.SignalR;
 
 namespace DevAgent.Api.Realtime;

@@ -1,4 +1,5 @@
 using DevAgent.Domain.Common;
+using DevAgent.Domain.Departments.Rules;
 
 namespace DevAgent.Domain.Departments.Layout;
 

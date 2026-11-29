@@ -1,4 +1,5 @@
 using DevAgent.Application.Abstractions.Persistence;
+using DevAgent.Application.Features.Tasks;
 using DevAgent.Domain.Common;
 using DevAgent.Domain.Executions;
 using DevAgent.Domain.Executions.Repositories;
@@ -36,12 +37,16 @@ public sealed class PersistenceTests(ApiFactory factory) : IClassFixture<ApiFact
             scope.ServiceProvider.GetRequiredService<ITaskRepository>().Add(task);
             await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(ct);
             taskId = task.Id;
+            var detail = await scope.ServiceProvider.GetRequiredService<ITaskQueries>().GetAsync(taskId, ct);
+            detail.ShouldNotBeNull().CurrentPlan.ShouldBeNull();
         }
 
         // Each step uses a fresh scope, like the worker processing individual jobs.
         await Mutate(t => t.StartPlanning(Sha, "devagent/task-x", Domain.Workflows.WorkflowDefinition.Default, 0, Actor.System, now));
         await Mutate(t =>
         {
+            t.AttachPlan("old plan", ["old step"], ["c1"], ["r1"], ["src/a.cs"],
+                new PolicyDecision(PolicyOutcome.AutoApproved, SensitiveArea.None, 1, ["ok"]), now);
             t.AttachPlan("plan", ["s1"], ["c1"], ["r1"], ["src/a.cs"],
                 new PolicyDecision(PolicyOutcome.AutoApproved, SensitiveArea.None, 1, ["ok"]), now);
             t.StartCoding(Actor.System, "auto", now);
@@ -62,6 +67,12 @@ public sealed class PersistenceTests(ApiFactory factory) : IClassFixture<ApiFact
             task.CurrentPlan!.Steps.ShouldBe(["s1"]);
             task.PullRequest!.Number.ShouldBe(7);
             task.Source.ExternalReference.ShouldBe("ref-1");
+
+            var detail = (await scope.ServiceProvider.GetRequiredService<ITaskQueries>().GetAsync(taskId, ct)).ShouldNotBeNull();
+            detail.CurrentPlan.ShouldNotBeNull().Version.ShouldBe(2);
+            detail.CurrentPlan.Steps.ShouldBe(["s1"]);
+            detail.PullRequest.ShouldNotBeNull().Number.ShouldBe(7);
+            detail.SourceReference.ShouldBe("ref-1");
         }
 
         async Task Mutate(Action<AgentTask> change)

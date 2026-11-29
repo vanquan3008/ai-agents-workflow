@@ -211,9 +211,9 @@ public sealed class AuthTests(ApiFactory factory) : IClassFixture<ApiFactory>
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DevAgentDbContext>();
-        await db.Database.ExecuteSqlAsync(
-            $"UPDATE devagent.refresh_tokens SET revoked_at = revoked_at - interval '5 minutes' WHERE user_id = {userId.Value} AND replaced_by IS NOT NULL",
-            TestContext.Current.CancellationToken);
+        await db.RefreshTokens.Where(token => token.UserId == userId && token.ReplacedBy != null && token.RevokedAt != null)
+            .ExecuteUpdateAsync(set => set.SetProperty(token => token.RevokedAt, token => token.RevokedAt!.Value.AddMinutes(-5)),
+                TestContext.Current.CancellationToken);
     }
 
     [Fact]

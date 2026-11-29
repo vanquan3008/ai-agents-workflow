@@ -27,7 +27,7 @@ public sealed record RegisterRepositoryCommand(
 
 internal sealed class RegisterRepositoryHandler(
     ProjectAccess access,
-    ICodeRepositoryRepository repositories,
+    ICodeRepositoryStore repositories,
     IAuditLog auditLog,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<RegisterRepositoryCommand, RepositoryDto>

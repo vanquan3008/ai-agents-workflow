@@ -8,12 +8,13 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
-    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- Required for IDE0005 (unused usings) to run on build; CS1591 and CS1573 are off because XML docs cover only non-obvious members and parameters. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <InvariantGlobalization>true</InvariantGlobalization>
     <Deterministic>true</Deterministic>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <!-- CA1707: test names use underscores; CA1711: domain names such as ProjectPermission; CA1716: VB.NET keywords; CA1848/CA1873: ILogger extension methods are accepted for now. -->
-    <NoWarn>$(NoWarn);CA1707;CA1711;CA1716;CA1848;CA1873</NoWarn>
+    <NoWarn>$(NoWarn);CA1707;CA1711;CA1716;CA1848;CA1873;CS1591;CS1573</NoWarn>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(ContinuousIntegrationBuild)' == 'true' OR '$(CI)' == 'true'">

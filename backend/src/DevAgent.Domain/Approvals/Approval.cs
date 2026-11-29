@@ -128,7 +128,7 @@ public sealed class Approval : AggregateRoot<ApprovalId>
             throw new DomainException("approval.ttl_invalid", "Thời hạn duyệt phải dương.");
         }
 
-        var approval = new Approval(
+        return new Approval(
             ApprovalId.New(),
             Guard.NotDefault(taskId, "task_id"),
             kind,
@@ -139,9 +139,6 @@ public sealed class Approval : AggregateRoot<ApprovalId>
             Guard.NotEmpty(string.Join("\n", decision.Reasons), "scope", 8000),
             Guard.Utc(now, "requested_at"),
             now + ttl);
-
-        approval.Raise(new ApprovalRequested(approval.Id, taskId, kind, now));
-        return approval;
     }
 
     private void Decide(ApprovalStatus status, UserId approver, string? comment, DateTimeOffset now)

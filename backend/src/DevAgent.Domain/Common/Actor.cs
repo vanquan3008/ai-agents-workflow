@@ -19,9 +19,5 @@ public sealed record Actor
 
     public static Actor ForAgent(string agentName) => new(ActorKind.Agent, Guard.NotEmpty(agentName, "agent", 100));
 
-    public static Actor Restore(ActorKind kind, string id) => new(kind, id);
-
-    public bool IsUser => Kind == ActorKind.User;
-
     public override string ToString() => $"{Kind}:{Id}";
 }

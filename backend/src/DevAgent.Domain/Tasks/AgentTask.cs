@@ -10,6 +10,9 @@ namespace DevAgent.Domain.Tasks;
 /// </summary>
 public sealed class AgentTask : AggregateRoot<TaskId>
 {
+    /// <summary>Longest reason accepted by <see cref="Fail"/> and <see cref="Block"/>; matches the status_reason column.</summary>
+    public const int MaxStatusReasonLength = 4000;
+
     public const int TitleMaxLength = 200;
     public const int DescriptionMaxLength = 20_000;
 
@@ -256,10 +259,10 @@ public sealed class AgentTask : AggregateRoot<TaskId>
         TransitionTo(AgentTaskStatus.Rejected, Actor.ForUser(by), Guard.NotEmpty(reason, "reason", 2000), now);
 
     public void Fail(string reason, Actor actor, DateTimeOffset now) =>
-        TransitionTo(AgentTaskStatus.Failed, actor, Guard.NotEmpty(reason, "reason", 4000), now);
+        TransitionTo(AgentTaskStatus.Failed, actor, Guard.NotEmpty(reason, "reason", MaxStatusReasonLength), now);
 
     public void Block(string reason, Actor actor, DateTimeOffset now) =>
-        TransitionTo(AgentTaskStatus.Blocked, actor, Guard.NotEmpty(reason, "reason", 4000), now);
+        TransitionTo(AgentTaskStatus.Blocked, actor, Guard.NotEmpty(reason, "reason", MaxStatusReasonLength), now);
 
     public void TimeOut(string reason, DateTimeOffset now) =>
         TransitionTo(AgentTaskStatus.TimedOut, Actor.System, Guard.NotEmpty(reason, "reason", 2000), now);

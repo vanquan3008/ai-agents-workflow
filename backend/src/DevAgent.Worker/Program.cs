@@ -34,10 +34,11 @@ try
     builder.Services.AddSingleton<IWorkerIdentity, WorkerIdentity>();
     builder.Services.AddScoped<ICurrentUser, NoCurrentUser>();
 
-    builder.Services.AddSingleton<JobProcessingService>();
-    builder.Services.AddHostedService(sp => sp.GetRequiredService<JobProcessingService>());
-    builder.Services.AddHostedService<HeartbeatService>();
+    builder.Services.AddSingleton<JobQueueWorker>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<JobQueueWorker>());
+    builder.Services.AddHostedService<WorkerHeartbeatService>();
     builder.Services.AddHostedService<DeadLetterReconciler>();
+    builder.Services.AddHostedService<ApprovalExpirySweeper>();
 
     var host = builder.Build();
     await host.RunAsync();
