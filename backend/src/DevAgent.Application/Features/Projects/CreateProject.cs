@@ -6,7 +6,6 @@ using DevAgent.Domain.Auditing.Repositories;
 using DevAgent.Domain.Common;
 using DevAgent.Domain.Projects;
 using DevAgent.Domain.Projects.Repositories;
-using DevAgent.Domain.Users;
 using DevAgent.Domain.Users.Repositories;
 
 namespace DevAgent.Application.Features.Projects;

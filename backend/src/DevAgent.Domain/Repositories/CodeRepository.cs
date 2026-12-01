@@ -93,17 +93,6 @@ public sealed class CodeRepository : AggregateRoot<RepositoryId>
             Guard.Utc(now, "created_at"));
     }
 
-    public void UpdatePolicy(RepositoryPolicy policy)
-    {
-        ArgumentNullException.ThrowIfNull(policy);
-        if (policy.Version <= Policy.Version)
-        {
-            throw new DomainException("repository.policy_version_stale", "Phiên bản chính sách mới phải lớn hơn phiên bản hiện tại.");
-        }
-
-        Policy = policy;
-    }
-
     /// <summary>
     /// Replaces the workflow with an optimistic version check so concurrent editors cannot overwrite each other.
     /// Returns the append-only revision to persist.

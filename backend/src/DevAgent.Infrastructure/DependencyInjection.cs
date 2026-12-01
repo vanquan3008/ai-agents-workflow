@@ -7,27 +7,20 @@ using DevAgent.Application.Abstractions.Realtime;
 using DevAgent.Application.Abstractions.Security;
 using DevAgent.Application.Features.Admin;
 using DevAgent.Application.Features.Approvals;
+using DevAgent.Application.Features.Departments.Contracts;
 using DevAgent.Application.Features.Executions;
 using DevAgent.Application.Features.Projects;
 using DevAgent.Application.Features.Tasks;
 using DevAgent.Application.Options;
-using DevAgent.Domain.Agents;
 using DevAgent.Domain.Agents.Repositories;
-using DevAgent.Domain.Approvals;
 using DevAgent.Domain.Approvals.Repositories;
-using DevAgent.Domain.Auditing;
 using DevAgent.Domain.Auditing.Repositories;
-using DevAgent.Domain.Executions;
+using DevAgent.Domain.Departments.Repositories;
 using DevAgent.Domain.Executions.Repositories;
-using DevAgent.Domain.Projects;
 using DevAgent.Domain.Projects.Repositories;
-using DevAgent.Domain.Repositories;
 using DevAgent.Domain.Repositories.Repositories;
-using DevAgent.Domain.Tasks;
 using DevAgent.Domain.Tasks.Repositories;
-using DevAgent.Domain.Users;
 using DevAgent.Domain.Users.Repositories;
-using DevAgent.Domain.Workflows;
 using DevAgent.Domain.Workflows.Repositories;
 using DevAgent.Infrastructure.Ai;
 using DevAgent.Infrastructure.Events;
@@ -70,11 +63,22 @@ public static class DependencyInjection
         return services;
     }
 
-    /// <summary>API only: LISTENs on PostgreSQL and forwards events to <typeparamref name="TSink"/> (SignalR).</summary>
-    public static IServiceCollection AddRealtimeListener<TSink>(this IServiceCollection services)
+    /// <summary>
+    /// API only: LISTENs on PostgreSQL and forwards task events to <typeparamref name="TSink"/> and access revocations to
+    /// <typeparamref name="TAccessSink"/> (both SignalR).
+    /// </summary>
+    public static IServiceCollection AddRealtimeListener<TSink, TAccessSink>(this IServiceCollection services, IConfiguration configuration)
         where TSink : class, ITaskEventSink
+        where TAccessSink : class, IRealtimeAccessSink
     {
+        services.AddOptions<RealtimeOptions>()
+            .Bind(configuration.GetSection(RealtimeOptions.SectionName))
+            .ValidateDataAnnotations()
+            .Validate(o => o.ReconnectInitialDelaySeconds <= o.ReconnectMaxDelaySeconds,
+                "Realtime:ReconnectInitialDelaySeconds phải nhỏ hơn hoặc bằng ReconnectMaxDelaySeconds.")
+            .ValidateOnStart();
         services.AddSingleton<ITaskEventSink, TSink>();
+        services.AddSingleton<IRealtimeAccessSink, TAccessSink>();
         services.AddHostedService<PostgresTaskEventListener>();
         return services;
     }
@@ -83,7 +87,7 @@ public static class DependencyInjection
     public static IServiceCollection AddDatabaseInitializer(this IServiceCollection services) =>
         services.AddHostedService<DatabaseInitializer>();
 
-    internal static void ConfigureDbContext(DbContextOptionsBuilder options, string connectionString, int commandTimeoutSeconds, int maxRetryCount) =>
+    public static void ConfigureDbContext(DbContextOptionsBuilder options, string? connectionString, int commandTimeoutSeconds, int maxRetryCount) =>
         options
             .UseNpgsql(connectionString, npgsql =>
             {
@@ -100,6 +104,10 @@ public static class DependencyInjection
     {
         services.AddOptions<DatabaseOptions>().Bind(configuration.GetSection(DatabaseOptions.SectionName)).ValidateDataAnnotations().ValidateOnStart();
         services.AddOptions<JobQueueOptions>().Bind(configuration.GetSection(JobQueueOptions.SectionName)).ValidateDataAnnotations().ValidateOnStart();
+        services.AddOptions<DepartmentRevisionCacheOptions>()
+            .Bind(configuration.GetSection(DepartmentRevisionCacheOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
         services.AddOptions<AiOptions>().Bind(configuration.GetSection(AiOptions.SectionName)).ValidateDataAnnotations().ValidateOnStart();
         services.AddOptions<GitHubOptions>().Bind(configuration.GetSection(GitHubOptions.SectionName)).ValidateDataAnnotations().ValidateOnStart();
         services.AddOptions<DiscordOptions>().Bind(configuration.GetSection(DiscordOptions.SectionName)).ValidateDataAnnotations().ValidateOnStart();
@@ -141,26 +149,32 @@ public static class DependencyInjection
 
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IProjectRepository, ProjectRepository>();
-        services.AddScoped<ICodeRepositoryRepository, CodeRepositoryRepository>();
+        services.AddScoped<ICodeRepositoryStore, EfCodeRepositoryStore>();
         services.AddScoped<ITaskRepository, TaskRepository>();
         services.AddScoped<IExecutionRepository, ExecutionRepository>();
         services.AddScoped<IApprovalRepository, ApprovalRepository>();
         services.AddScoped<IAgentInstanceRepository, AgentInstanceRepository>();
         services.AddScoped<IWorkflowRevisionRepository, WorkflowRevisionRepository>();
         services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
+        services.AddScoped<IItDepartmentRepository, ItDepartmentRepository>();
+        services.AddScoped<IItDepartmentRevisionRepository, ItDepartmentRevisionRepository>();
         services.AddScoped<IUserQueries, UserQueries>();
         services.AddScoped<IAuditLog, AuditLog>();
 
         services.AddScoped<IProjectQueries, ProjectQueries>();
         services.AddScoped<ITaskQueries, TaskQueries>();
+        services.AddSingleton<ITaskStatusProbe, TaskStatusProbe>();
         services.AddScoped<IApprovalQueries, ApprovalQueries>();
         services.AddScoped<IExecutionQueries, ExecutionQueries>();
+        services.AddScoped<IDepartmentQueries, DepartmentQueries>();
+        services.AddSingleton<DepartmentRevisionCache>();
 
-        services.AddScoped<PostgresJobQueue>();
-        services.AddScoped<IJobQueue>(sp => sp.GetRequiredService<PostgresJobQueue>());
-        services.AddScoped<IJobStore>(sp => sp.GetRequiredService<PostgresJobQueue>());
+        services.AddScoped<IJobQueue, PostgresJobQueue>();
+        services.AddScoped<IJobStore, PostgresJobLeaseStore>();
+        services.AddScoped<IDeadLetterJobStore, PostgresDeadLetterStore>();
 
         services.AddScoped<ITaskEventPublisher, PostgresTaskEventPublisher>();
+        services.AddScoped<IRealtimeAccessRevoker, PostgresRealtimeAccessRevoker>();
     }
 
     private static void AddAiProvider(this IServiceCollection services, IConfiguration configuration)
@@ -203,7 +217,7 @@ public static class DependencyInjection
             {
                 var options = sp.GetRequiredService<IOptions<DiscordOptions>>().Value;
                 http.BaseAddress = new Uri(options.ApiBaseUrl.TrimEnd('/') + "/");
-                http.Timeout = TimeSpan.FromSeconds(15);
+                http.Timeout = TimeSpan.FromSeconds(options.RequestTimeoutSeconds);
                 http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bot", options.BotToken);
             });
         }
@@ -211,7 +225,5 @@ public static class DependencyInjection
         {
             services.AddScoped<IChatNotifier, LoggingChatNotifier>();
         }
-
-        services.AddSingleton<ISandboxManager, UnavailableSandboxManager>();
     }
 }

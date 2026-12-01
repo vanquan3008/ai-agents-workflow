@@ -1,15 +1,5 @@
 namespace DevAgent.Infrastructure.Persistence.Jobs;
 
-public enum JobStatus
-{
-    Queued = 1,
-    Leased = 2,
-    Completed = 3,
-
-    /// <summary>Out of attempts; waiting for reconciliation and operator attention.</summary>
-    DeadLetter = 4,
-}
-
 /// <summary>
 /// Durable queue row. Not a domain concept, so it lives in infrastructure.
 /// Saved in the same transaction as the business change (transactional outbox).

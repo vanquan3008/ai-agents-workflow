@@ -5,8 +5,6 @@ using DevAgent.Application.Abstractions.Integrations;
 using DevAgent.Application.Abstractions.Messaging;
 using DevAgent.Application.AgentRuntime.Jobs;
 using DevAgent.Application.AgentRuntime.Orchestration;
-using DevAgent.Application.AgentRuntime.Steps;
-using DevAgent.Application.Features.Approvals;
 using DevAgent.Application.Features.Notifications;
 using DevAgent.Application.Features.Tasks;
 using DevAgent.Domain.Common;
@@ -25,6 +23,9 @@ namespace DevAgent.Api.IntegrationTests;
 public sealed class ReliabilityAndWorkflowTests(ApiFactory factory) : IClassFixture<ApiFactory>
 {
     private const string Sha = "0123456789abcdef0123456789abcdef01234567";
+    private const string Reconciler = "reconciler-a";
+    private const string OtherReconciler = "reconciler-b";
+    private static readonly TimeSpan ClaimDuration = TimeSpan.FromMinutes(5);
     private static readonly Guid Owner = TestData.OwnerUserId.Value;
     private static readonly Guid Requester = TestData.RequesterUserId.Value;
 
@@ -36,6 +37,43 @@ public sealed class ReliabilityAndWorkflowTests(ApiFactory factory) : IClassFixt
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DevAgentDbContext>();
         return (await db.Repositories.FirstAsync(TestContext.Current.CancellationToken)).Id.Value;
+    }
+
+    [Fact]
+    public async Task Expired_attempt_cannot_update_job_even_after_the_same_worker_leases_it_again()
+    {
+        await ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        using var scope = factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var db = services.GetRequiredService<DevAgentDbContext>();
+        var queue = services.GetRequiredService<IJobQueue>();
+        var store = services.GetRequiredService<IJobStore>();
+        var jobType = $"test.lease.{Guid.NewGuid():N}";
+        var duration = TimeSpan.FromMinutes(1);
+        const string workerId = "same-worker";
+        await queue.EnqueueAsync(new JobRequest(jobType, "{}", jobType, DateTimeOffset.UtcNow.AddDays(-1)), ct);
+        await db.SaveChangesAsync(ct);
+
+        var expired = (await store.LeaseAsync(workerId, 1, duration, null, ct)).ShouldHaveSingleItem();
+        expired.Type.ShouldBe(jobType);
+        await db.Jobs.Where(row => row.Id == expired.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(row => row.LeasedUntil, row => DateTimeOffset.UtcNow.AddSeconds(-1)), ct);
+
+        (await store.RenewLeaseAsync(expired, workerId, duration, ct)).ShouldBeFalse();
+        (await store.CompleteAsync(expired, workerId, ct)).ShouldBeFalse();
+        (await store.FailAsync(expired, workerId, "expired", TimeSpan.Zero, permanent: true, ct)).ShouldBeFalse();
+        (await db.Jobs.AsNoTracking().SingleAsync(job => job.Id == expired.Id, ct)).Status.ShouldBe(JobStatus.Leased);
+
+        var current = (await store.LeaseAsync(workerId, 1, duration, null, ct)).ShouldHaveSingleItem();
+        current.Id.ShouldBe(expired.Id);
+        current.Attempt.ShouldBe(expired.Attempt + 1);
+        (await store.RenewLeaseAsync(expired, workerId, duration, ct)).ShouldBeFalse();
+        (await store.CompleteAsync(expired, workerId, ct)).ShouldBeFalse();
+        (await store.FailAsync(expired, workerId, "expired", TimeSpan.Zero, permanent: true, ct)).ShouldBeFalse();
+        (await store.RenewLeaseAsync(current, workerId, duration, ct)).ShouldBeTrue();
+        (await store.CompleteAsync(current, workerId, ct)).ShouldBeTrue();
+        (await db.Jobs.AsNoTracking().SingleAsync(job => job.Id == current.Id, ct)).Status.ShouldBe(JobStatus.Completed);
     }
 
     [Fact]
@@ -81,14 +119,15 @@ public sealed class ReliabilityAndWorkflowTests(ApiFactory factory) : IClassFixt
         {
             var store = scope.ServiceProvider.GetRequiredService<IJobStore>();
             (await store.LeaseAsync("other-worker", 10, TimeSpan.FromMinutes(1), null, ct)).ShouldNotContain(j => j.Id == jobId);
-            var dead = await store.ClaimDeadLettersAsync(50, ct);
+            var deadLetters = scope.ServiceProvider.GetRequiredService<IDeadLetterJobStore>();
+            var dead = await deadLetters.ClaimDeadLettersAsync(Reconciler, 50, ClaimDuration, ct);
             var mine = dead.Single(d => d.Id == jobId);
 
             var orchestrator = ActivatorUtilities.CreateInstance<AgentOrchestrator>(scope.ServiceProvider,
                 (IEnumerable<Application.AgentRuntime.Steps.IWorkflowStep>)[]);
             var handler = ActivatorUtilities.CreateInstance<ProcessTaskJobHandler>(scope.ServiceProvider, (IAgentOrchestrator)orchestrator, new StubWorker());
             await handler.OnDeadLetterAsync(mine, ct);
-            await store.CompleteDeadLetterAsync(mine.Id, ct);
+            (await deadLetters.CompleteDeadLetterAsync(mine.Id, Reconciler, ct)).ShouldBeTrue();
         }
 
         using (var scope = factory.Services.CreateScope())
@@ -102,7 +141,7 @@ public sealed class ReliabilityAndWorkflowTests(ApiFactory factory) : IClassFixt
             job.Status.ShouldBe(JobStatus.DeadLetter);
             job.DeadLetteredAt.ShouldNotBeNull();
             job.ReconciledAt.ShouldNotBeNull();
-            (await scope.ServiceProvider.GetRequiredService<IJobStore>().ClaimDeadLettersAsync(50, ct)).ShouldNotContain(d => d.Id == jobId);
+            (await scope.ServiceProvider.GetRequiredService<IDeadLetterJobStore>().ClaimDeadLettersAsync(Reconciler, 50, ClaimDuration, ct)).ShouldNotContain(d => d.Id == jobId);
         }
     }
 
@@ -130,23 +169,39 @@ public sealed class ReliabilityAndWorkflowTests(ApiFactory factory) : IClassFixt
                 DeadLetteredAt = DateTimeOffset.UtcNow,
             });
             await db.SaveChangesAsync(ct);
-            var store = scope.ServiceProvider.GetRequiredService<IJobStore>();
-            (await store.ClaimDeadLettersAsync(100, ct)).ShouldContain(job => job.Id == jobId);
-            (await store.ClaimDeadLettersAsync(100, ct)).ShouldNotContain(job => job.Id == jobId);
+            var store = scope.ServiceProvider.GetRequiredService<IDeadLetterJobStore>();
+            (await store.ClaimDeadLettersAsync(Reconciler, 100, ClaimDuration, ct)).ShouldContain(job => job.Id == jobId);
+            (await store.ClaimDeadLettersAsync(OtherReconciler, 100, ClaimDuration, ct)).ShouldNotContain(job => job.Id == jobId);
+
+            // Only the current claimant may record a result.
+            (await store.ReleaseDeadLetterAsync(jobId, OtherReconciler, "stale worker", TimeSpan.Zero, ct)).ShouldBeFalse();
+            (await store.ReleaseDeadLetterAsync(jobId, Reconciler, "retry reconciliation", TimeSpan.FromHours(1), ct)).ShouldBeTrue();
+
+            // A failed reconciliation waits out its retry delay instead of running again on the next sweep.
+            (await store.ClaimDeadLettersAsync(Reconciler, 100, ClaimDuration, ct)).ShouldNotContain(job => job.Id == jobId);
+            await db.Jobs.Where(row => row.Id == jobId)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.LeasedUntil, row => DateTimeOffset.UtcNow.AddSeconds(-1)), ct);
+            var reclaimed = (await store.ClaimDeadLettersAsync(Reconciler, 100, ClaimDuration, ct)).Single(job => job.Id == jobId);
+            reclaimed.LastError.ShouldNotBeNull().ShouldNotContain("stale worker");
+            reclaimed.LastError.ShouldNotBeNull().ShouldContain("retry reconciliation");
 
             await db.Entry(await db.Jobs.SingleAsync(job => job.Id == jobId, ct)).ReloadAsync(ct);
             (await db.Jobs.SingleAsync(job => job.Id == jobId, ct)).ReconciledAt.ShouldBeNull();
 
             // Simulate a crash after claiming reconciliation: the expired claim must be claimable again.
-            await db.Database.ExecuteSqlAsync(
-                $"UPDATE devagent.jobs SET leased_until = now() - interval '1 second' WHERE id = {jobId}", ct);
+            await db.Jobs.Where(row => row.Id == jobId)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.LeasedUntil, row => DateTimeOffset.UtcNow.AddSeconds(-1)), ct);
         }
 
         using var recovery = factory.Services.CreateScope();
-        var recoveredStore = recovery.ServiceProvider.GetRequiredService<IJobStore>();
-        (await recoveredStore.ClaimDeadLettersAsync(100, ct)).ShouldContain(job => job.Id == jobId);
-        await recoveredStore.CompleteDeadLetterAsync(jobId, ct);
-        (await recoveredStore.ClaimDeadLettersAsync(100, ct)).ShouldNotContain(job => job.Id == jobId);
+        var recoveredStore = recovery.ServiceProvider.GetRequiredService<IDeadLetterJobStore>();
+        (await recoveredStore.ClaimDeadLettersAsync(OtherReconciler, 100, ClaimDuration, ct)).ShouldContain(job => job.Id == jobId);
+
+        // The crashed worker's claim was taken over, so its late result must not be recorded.
+        (await recoveredStore.CompleteDeadLetterAsync(jobId, Reconciler, ct)).ShouldBeFalse();
+        (await recoveredStore.CompleteDeadLetterAsync(jobId, OtherReconciler, ct)).ShouldBeTrue();
+        (await recoveredStore.ReleaseDeadLetterAsync(jobId, OtherReconciler, "late failure", TimeSpan.Zero, ct)).ShouldBeFalse();
+        (await recoveredStore.ClaimDeadLettersAsync(OtherReconciler, 100, ClaimDuration, ct)).ShouldNotContain(job => job.Id == jobId);
     }
 
     [Fact]
@@ -222,14 +277,15 @@ public sealed class ReliabilityAndWorkflowTests(ApiFactory factory) : IClassFixt
         using (var scope = factory.Services.CreateScope())
         {
             var queue = scope.ServiceProvider.GetRequiredService<IJobQueue>();
+            var readyAt = DateTimeOffset.UtcNow.AddMinutes(-1);
             for (var i = 0; i < 3; i++)
             {
-                await queue.EnqueueAsync(new JobRequest("test.limited", "{}", $"limited-{Guid.NewGuid():N}"), ct);
+                await queue.EnqueueAsync(new JobRequest("test.limited", "{}", $"limited-{Guid.NewGuid():N}", readyAt), ct);
             }
 
             for (var i = 0; i < 2; i++)
             {
-                await queue.EnqueueAsync(new JobRequest("test.free", "{}", $"free-{Guid.NewGuid():N}"), ct);
+                await queue.EnqueueAsync(new JobRequest("test.free", "{}", $"free-{Guid.NewGuid():N}", readyAt), ct);
             }
 
             await scope.ServiceProvider.GetRequiredService<DevAgentDbContext>().SaveChangesAsync(ct);
@@ -241,6 +297,36 @@ public sealed class ReliabilityAndWorkflowTests(ApiFactory factory) : IClassFixt
 
         leased.Count(j => j.Type == "test.limited").ShouldBe(1);
         leased.Count(j => j.Type == "test.free").ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData(false, JobStatus.Queued)]
+    [InlineData(true, JobStatus.DeadLetter)]
+    public async Task Failure_of_current_attempt_updates_job_state(bool permanent, JobStatus expectedStatus)
+    {
+        await ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DevAgentDbContext>();
+        var queue = scope.ServiceProvider.GetRequiredService<IJobQueue>();
+        var store = scope.ServiceProvider.GetRequiredService<IJobStore>();
+        var jobType = $"test.failure.{Guid.NewGuid():N}";
+        const string workerId = "failure-test-worker";
+        await queue.EnqueueAsync(new JobRequest(jobType, "{}", jobType, DateTimeOffset.UtcNow.AddMinutes(-1)), ct);
+        await db.SaveChangesAsync(ct);
+
+        var job = (await store.LeaseAsync(workerId, 1, TimeSpan.FromMinutes(1), new JobConcurrencyLimit(jobType, 1), ct))
+            .ShouldHaveSingleItem();
+        job.Type.ShouldBe(jobType);
+        (await store.FailAsync(job, workerId, "test failure", TimeSpan.FromSeconds(15), permanent, ct)).ShouldBeTrue();
+
+        var record = await db.Jobs.AsNoTracking().SingleAsync(row => row.Id == job.Id, ct);
+        record.Status.ShouldBe(expectedStatus);
+        record.LastError.ShouldBe("test failure");
+        record.LeasedBy.ShouldBeNull();
+        record.LeasedUntil.ShouldBeNull();
+        record.DeadLetteredAt.HasValue.ShouldBe(permanent);
+        (record.AvailableAt - record.UpdatedAt).ShouldBe(TimeSpan.FromSeconds(15));
     }
 
     private sealed class StubWorker : IWorkerIdentity

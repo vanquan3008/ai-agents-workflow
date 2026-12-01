@@ -1,5 +1,6 @@
 using DevAgent.Application.Abstractions.Messaging;
 using DevAgent.Application.AgentRuntime.Budget;
+using DevAgent.Application.AgentRuntime.Execution;
 using DevAgent.Application.AgentRuntime.Jobs;
 using DevAgent.Application.AgentRuntime.Orchestration;
 using DevAgent.Application.AgentRuntime.Planner;
@@ -17,6 +18,7 @@ internal static class AgentRuntimeModule
     public static IServiceCollection AddAgentRuntimeModule(this IServiceCollection services) => services
         .AddScoped<IAgentOrchestrator, AgentOrchestrator>()
         .AddScoped<BudgetGuard>()
+        .AddScoped<TaskRunMonitor>()
         .AddScoped<IPlannerAgent, PlannerAgent>()
 
         // Registration order is irrelevant: each step declares the status it handles.

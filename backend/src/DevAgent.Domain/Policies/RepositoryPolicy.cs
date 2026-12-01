@@ -71,12 +71,4 @@ public sealed record RepositoryPolicy
         buildCommand,
         testCommand,
         maxChangedFiles: 20);
-
-    public RepositoryPolicy NextVersion(
-        IReadOnlyList<string> autoFixPaths,
-        IReadOnlyList<SensitivePathRule> sensitivePaths,
-        string buildCommand,
-        string testCommand,
-        int maxChangedFiles) =>
-        new(Version + 1, autoFixPaths, sensitivePaths, buildCommand, testCommand, maxChangedFiles);
 }

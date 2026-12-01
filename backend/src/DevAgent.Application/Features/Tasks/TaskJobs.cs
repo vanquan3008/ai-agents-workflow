@@ -1,12 +1,8 @@
 using System.Text.Json;
 using DevAgent.Application.Abstractions.Messaging;
-using DevAgent.Application.Common;
 using DevAgent.Domain.Tasks;
 
 namespace DevAgent.Application.Features.Tasks;
-
-/// <summary>Payload of a <see cref="JobTypes.ProcessTask"/> job.</summary>
-public sealed record ProcessTaskPayload(Guid TaskId);
 
 internal static class TaskJobs
 {
@@ -18,9 +14,4 @@ internal static class TaskJobs
         JobTypes.ProcessTask,
         JsonSerializer.Serialize(new ProcessTaskPayload(task.Id.Value)),
         $"{JobTypes.ProcessTask}:{task.Id}:{task.Transitions.Max(t => t.Sequence)}");
-}
-
-internal static class TaskMapping
-{
-    public static string Api(this AgentTaskStatus status) => ApiNames.ToApi(status);
 }

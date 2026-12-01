@@ -87,6 +87,28 @@ internal sealed class ScriptedModelClient(params string[] responses) : IModelCli
     }
 }
 
+/// <summary>A model call that never answers: it only ends when its token is cancelled, like a hung provider request.</summary>
+internal sealed class BlockingModelClient : IModelClient
+{
+    private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Completes once the call is in flight.</summary>
+    public Task Started => _started.Task;
+
+    public string ProviderName => "blocking";
+
+    public string ResolveModel(string purpose) => "blocking-model";
+
+    public ModelPrice? GetPrice(string model) => ModelPrice.Free;
+
+    public async Task<ModelResponse> CompleteAsync(ModelRequest request, CancellationToken cancellationToken)
+    {
+        _started.TrySetResult();
+        await Task.Delay(Timeout.Infinite, cancellationToken);
+        throw new InvalidOperationException("Unreachable.");
+    }
+}
+
 internal static class Ids
 {
     public static UserId Any() => UserId.New();

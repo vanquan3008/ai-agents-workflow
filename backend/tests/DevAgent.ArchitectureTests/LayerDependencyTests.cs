@@ -119,6 +119,19 @@ public sealed class LayerDependencyTests
     }
 
     [Fact]
+    public void Contracts_are_declared_in_domain_or_application_only()
+    {
+        // Outer layers implement ports; declaring them there would make one adapter depend on another.
+        var misplaced = new[] { Infrastructure, Assembly.Load("DevAgent.Api"), Assembly.Load("DevAgent.Worker") }
+            .SelectMany(assembly => assembly.GetTypes())
+            .Where(t => t.IsInterface && t.IsPublic)
+            .Select(t => t.FullName)
+            .ToArray();
+
+        misplaced.ShouldBeEmpty("Declare repository contracts in DevAgent.Domain and other ports in DevAgent.Application.");
+    }
+
+    [Fact]
     public void Aggregate_roots_have_no_public_setters()
     {
         var offenders = Domain.GetTypes()

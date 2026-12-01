@@ -7,7 +7,6 @@ using DevAgent.Application.Options;
 using DevAgent.Domain.Auditing;
 using DevAgent.Domain.Auditing.Repositories;
 using DevAgent.Domain.Common;
-using DevAgent.Domain.Users;
 using DevAgent.Domain.Users.Repositories;
 using Microsoft.Extensions.Options;
 
@@ -47,7 +46,7 @@ internal sealed class ResetUserPasswordHandler(
         }
 
         var now = clock.GetUtcNow();
-        user.SetPassword(hasher.Hash(command.TemporaryPassword), mustChange: true);
+        user.SetPassword(hasher.Hash(command.TemporaryPassword), mustChange: true, now);
         foreach (var token in await refreshTokens.ListActiveByUserAsync(user.Id, cancellationToken))
         {
             token.Revoke("password_reset", now);

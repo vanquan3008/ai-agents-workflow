@@ -1,4 +1,5 @@
 using DevAgent.Application.Abstractions.Messaging;
+using DevAgent.Application.AgentRuntime.Jobs;
 using DevAgent.Worker.Hosting;
 using DevAgent.Worker.Jobs;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,14 +15,14 @@ public sealed class DeadLetterReconcilerTests
     [Fact]
     public async Task Dead_letters_are_dispatched_to_handler_and_failures_are_released_for_retry()
     {
-        var store = new JobProcessingServiceTests.FakeJobStore();
+        var store = new JobQueueWorkerTests.FakeJobStore();
         var ok = new DeadLetterJob(Guid.NewGuid(), "ok", "{}", 5, 5, "boom");
         var broken = new DeadLetterJob(Guid.NewGuid(), "broken", "{}", 5, 5, "boom");
         store.DeadLetters.AddRange([ok, broken]);
         var handled = new List<Guid>();
 
         var services = new ServiceCollection()
-            .AddSingleton<IJobStore>(store)
+            .AddSingleton<IDeadLetterJobStore>(store)
             .AddSingleton<IJobHandler>(new Handler("ok", job => handled.Add(job.Id)))
             .AddSingleton<IJobHandler>(new Handler("broken", _ => throw new InvalidOperationException("DB lỗi")))
             .BuildServiceProvider();
@@ -29,6 +30,7 @@ public sealed class DeadLetterReconcilerTests
         var reconciler = new DeadLetterReconciler(
             services.GetRequiredService<IServiceScopeFactory>(),
             MsOptions.Create(new WorkerOptions()),
+            new FixedWorkerIdentity("worker-test"),
             new FakeTimeProvider(),
             NullLogger<DeadLetterReconciler>.Instance);
 
@@ -38,6 +40,11 @@ public sealed class DeadLetterReconcilerTests
         handled.ShouldBe([ok.Id]);
         store.Reconciled.ShouldBe([ok.Id]);
         store.Released.ShouldBe([broken.Id]);
+    }
+
+    private sealed class FixedWorkerIdentity(string workerId) : IWorkerIdentity
+    {
+        public string WorkerId => workerId;
     }
 
     private sealed class Handler(string type, Action<DeadLetterJob> onDeadLetter) : IJobHandler

@@ -1,6 +1,5 @@
 using DevAgent.Application.Abstractions.Security;
 using DevAgent.Domain.Common;
-using DevAgent.Domain.Users;
 using DevAgent.Domain.Users.Repositories;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Options;
@@ -38,7 +37,7 @@ internal static class AuthExtensions
                     ValidateAudience = true,
                     ValidateLifetime = true,
                     ValidateIssuerSigningKey = true,
-                    ClockSkew = TimeSpan.FromSeconds(30),
+                    ClockSkew = TimeSpan.FromSeconds(jwt.ClockSkewSeconds),
                     NameClaimType = JwtRegisteredClaimNames.Name,
                     RoleClaimType = DevAgentClaims.Role,
                 };

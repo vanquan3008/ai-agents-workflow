@@ -5,7 +5,6 @@ using DevAgent.Application.Options;
 using DevAgent.Domain.Auditing;
 using DevAgent.Domain.Auditing.Repositories;
 using DevAgent.Domain.Common;
-using DevAgent.Domain.Users;
 using DevAgent.Domain.Users.Repositories;
 using Microsoft.Extensions.Options;
 

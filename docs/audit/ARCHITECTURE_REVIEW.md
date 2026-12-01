@@ -12,7 +12,7 @@ flowchart TB
     App --> Domain["DevAgent.Domain"]
 ```
 
-These arrows show direct project references. The API and Worker also use Application and Domain types through transitive references. Domain owns aggregates and repository contracts under `<Module>/Repositories/`. Application groups use cases by feature and reserves `AgentRuntime/` for Worker use. Infrastructure owns EF Core, PostgreSQL, integrations, and observability. Read handlers use dedicated `AsNoTracking` projections in [ReadQueries.cs](../../backend/src/DevAgent.Infrastructure/Persistence/Queries/ReadQueries.cs).
+These arrows show direct project references. The API and Worker also use Application and Domain types through transitive references. Domain owns aggregates and repository contracts under `<Module>/Repositories/`. Application groups use cases by feature and reserves `AgentRuntime/` for Worker use. Infrastructure owns EF Core, PostgreSQL, integrations, and observability. Read handlers use dedicated `AsNoTracking` projections in [Infrastructure/Persistence/Queries](../../backend/src/DevAgent.Infrastructure/Persistence/Queries).
 
 The [architecture suite](../../backend/tests/DevAgent.ArchitectureTests/LayerDependencyTests.cs) checks the framework and layer boundaries, the location of repository contracts, the isolation of the runtime, and aggregate setter visibility.
 
@@ -43,7 +43,7 @@ sequenceDiagram
 
 1. `CreateTaskHandler` checks that the repository is active and the caller has `CreateTasks`. If an idempotency key races with another request, the duplicate path returns the task persisted by the winning request.
 2. `EfUnitOfWork` dispatches transaction-bound handlers, commits the task, processing job, audit, and eligible notification jobs, then dispatches post-commit events. The PostgreSQL listener relays refresh hints to authorized SignalR groups.
-3. `PostgresJobQueue` uses an advisory transaction lock and `FOR UPDATE SKIP LOCKED` for leasing. `JobProcessingService` renews leases and cancels local work on loss. `AgentOrchestrator` checks state, active timeout, and repository availability before choosing a step.
+3. `PostgresJobQueue` enqueues within the business transaction. `PostgresJobLeaseStore` uses an advisory transaction lock and `FOR UPDATE SKIP LOCKED` for leasing. `PostgresDeadLetterStore` claims dead letters separately. `JobQueueWorker` renews leases and cancels local work on loss. `AgentOrchestrator` checks state, active timeout, and repository availability before choosing a step.
 4. `StartTaskStep` fixes the base commit and repository workflow for the task. `PlanningStep` reserves budget, records execution and usage, and evaluates its proposed paths. It asks for clarification, requires approval, blocks the task, or advances to `IN_PROGRESS`. The Coding placeholder then moves authorized work to `BLOCKED`.
 5. `DecideApprovalHandler` checks `ApproveChanges`, the task's waiting status, and the plan version. A stale plan supersedes the approval. An accepted decision queues the next step.
 6. The dead-letter reconciler marks eligible tasks failed and closes abandoned executions. Its own lease permits recovery after an interruption.

@@ -1,4 +1,5 @@
 using DevAgent.Application.Abstractions.Messaging;
+using DevAgent.Application.AgentRuntime.Jobs;
 using DevAgent.Worker.Hosting;
 using Microsoft.Extensions.Options;
 
@@ -7,11 +8,13 @@ namespace DevAgent.Worker.Jobs;
 /// <summary>
 /// Reconciles dead-lettered jobs: for each job out of attempts (including when a worker died on its last attempt and only
 /// the job row changed) the job type's handler updates business state (task → FAILED, executions closed with the reason).
-/// Safe across parallel workers: jobs are claimed with SKIP LOCKED and released on failure for the next sweep.
+/// Safe across parallel workers: jobs are claimed with SKIP LOCKED under this worker's id, results are only recorded
+/// while that claim is still held, and failures are released for the next sweep.
 /// </summary>
 internal sealed partial class DeadLetterReconciler(
     IServiceScopeFactory scopeFactory,
     IOptions<WorkerOptions> options,
+    IWorkerIdentity identity,
     TimeProvider clock,
     ILogger<DeadLetterReconciler> logger) : BackgroundService
 {
@@ -41,10 +44,15 @@ internal sealed partial class DeadLetterReconciler(
     /// <summary>Runs one sweep and returns how many jobs were reconciled.</summary>
     internal async Task<int> ReconcileOnceAsync(CancellationToken cancellationToken)
     {
+        var settings = options.Value;
         IReadOnlyList<DeadLetterJob> jobs;
         await using (var scope = scopeFactory.CreateAsyncScope())
         {
-            jobs = await scope.ServiceProvider.GetRequiredService<IJobStore>().ClaimDeadLettersAsync(20, cancellationToken);
+            jobs = await scope.ServiceProvider.GetRequiredService<IDeadLetterJobStore>().ClaimDeadLettersAsync(
+                identity.WorkerId,
+                settings.DeadLetterBatchSize,
+                TimeSpan.FromSeconds(settings.DeadLetterClaimSeconds),
+                cancellationToken);
         }
 
         var reconciled = 0;
@@ -63,8 +71,16 @@ internal sealed partial class DeadLetterReconciler(
                     await handler.OnDeadLetterAsync(job, cancellationToken);
                 }
 
-                await scope.ServiceProvider.GetRequiredService<IJobStore>().CompleteDeadLetterAsync(job.Id, cancellationToken);
-                reconciled++;
+                var completed = await scope.ServiceProvider.GetRequiredService<IDeadLetterJobStore>()
+                    .CompleteDeadLetterAsync(job.Id, identity.WorkerId, cancellationToken);
+                if (completed)
+                {
+                    reconciled++;
+                }
+                else
+                {
+                    LogClaimLost(logger, job.Id);
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -100,7 +116,17 @@ internal sealed partial class DeadLetterReconciler(
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<IJobStore>().ReleaseDeadLetterAsync(job.Id, error, CancellationToken.None);
+            var released = await scope.ServiceProvider.GetRequiredService<IDeadLetterJobStore>()
+                .ReleaseDeadLetterAsync(
+                    job.Id,
+                    identity.WorkerId,
+                    error,
+                    TimeSpan.FromSeconds(options.Value.DeadLetterRetryDelaySeconds),
+                    CancellationToken.None);
+            if (!released)
+            {
+                LogClaimLost(logger, job.Id);
+            }
         }
 #pragma warning disable CA1031
         catch (Exception ex)
@@ -118,4 +144,7 @@ internal sealed partial class DeadLetterReconciler(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Dead-letter job {JobId} of type {JobType} has no handler")]
     private static partial void LogNoHandler(ILogger logger, Guid jobId, string jobType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Dead-letter job {JobId} was reclaimed by another worker or already reconciled; result not recorded")]
+    private static partial void LogClaimLost(ILogger logger, Guid jobId);
 }

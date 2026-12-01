@@ -6,7 +6,6 @@ using DevAgent.Domain.Auditing;
 using DevAgent.Domain.Auditing.Repositories;
 using DevAgent.Domain.Common;
 using DevAgent.Domain.Projects;
-using DevAgent.Domain.Repositories;
 using DevAgent.Domain.Repositories.Repositories;
 using DevAgent.Domain.Tasks;
 using DevAgent.Domain.Tasks.Repositories;
@@ -24,7 +23,7 @@ public sealed record CreateTaskCommand(
 
 internal sealed partial class CreateTaskHandler(
     ProjectAccess access,
-    ICodeRepositoryRepository repositories,
+    ICodeRepositoryStore repositories,
     ITaskRepository tasks,
     IJobQueue jobQueue,
     IAuditLog auditLog,

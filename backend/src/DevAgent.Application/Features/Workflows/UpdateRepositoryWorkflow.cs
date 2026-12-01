@@ -6,9 +6,7 @@ using DevAgent.Domain.Auditing;
 using DevAgent.Domain.Auditing.Repositories;
 using DevAgent.Domain.Common;
 using DevAgent.Domain.Projects;
-using DevAgent.Domain.Repositories;
 using DevAgent.Domain.Repositories.Repositories;
-using DevAgent.Domain.Workflows;
 using DevAgent.Domain.Workflows.Repositories;
 using Microsoft.Extensions.Options;
 
@@ -19,7 +17,7 @@ public sealed record UpdateRepositoryWorkflowCommand(Guid RepositoryId, int Expe
 
 internal sealed class UpdateRepositoryWorkflowHandler(
     ProjectAccess access,
-    ICodeRepositoryRepository repositories,
+    ICodeRepositoryStore repositories,
     IWorkflowRevisionRepository revisions,
     IAuditLog auditLog,
     IUnitOfWork unitOfWork,

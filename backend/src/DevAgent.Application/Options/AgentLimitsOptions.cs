@@ -44,4 +44,8 @@ public sealed class AgentLimitsOptions
     /// <summary>Maximum number of files listed in the Planner context.</summary>
     [Range(10, 20_000)]
     public int PlannerMaxFiles { get; set; } = 500;
+
+    /// <summary>How often a running model call checks whether its task was cancelled elsewhere.</summary>
+    [Range(1, 60)]
+    public int TaskStatusPollSeconds { get; set; } = 5;
 }

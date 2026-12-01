@@ -32,6 +32,12 @@ internal sealed partial class DomainEventDispatcher(IServiceProvider services, I
     {
         foreach (var domainEvent in events)
         {
+            // After commit the change is already saved; a cancelled caller only skips the remaining best-effort handlers.
+            if (!transactional && cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
             var method = Methods.GetOrAdd(
                 (domainEvent.GetType(), transactional),
                 key => (key.Item2 ? TransactionalMethod : AfterCommitMethod).MakeGenericMethod(key.Item1));
@@ -56,6 +62,11 @@ internal sealed partial class DomainEventDispatcher(IServiceProvider services, I
             try
             {
                 await handler.HandleAsync(domainEvent, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // The use case already committed; report success to the caller and drop the remaining notifications.
+                return;
             }
 #pragma warning disable CA1031 // An after-commit handler must never fail a use case that already succeeded.
             catch (Exception ex) when (ex is not OperationCanceledException)

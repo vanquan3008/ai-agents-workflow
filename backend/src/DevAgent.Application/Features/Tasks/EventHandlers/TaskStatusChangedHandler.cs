@@ -1,7 +1,6 @@
 using DevAgent.Application.Abstractions.Events;
 using DevAgent.Application.Abstractions.Realtime;
 using DevAgent.Application.Common;
-using DevAgent.Application.Features.Notifications;
 using DevAgent.Domain.Tasks;
 
 namespace DevAgent.Application.Features.Tasks.EventHandlers;

@@ -55,8 +55,4 @@ public sealed class AgentProfile : AggregateRoot<AgentProfileId>
             allowedTools.Select(t => Guard.NotEmpty(t, "tool", 100)).Distinct(StringComparer.Ordinal).ToArray(),
             maxOutputTokens);
     }
-
-    public bool CanUseTool(string toolName) => IsEnabled && AllowedTools.Contains(toolName, StringComparer.Ordinal);
-
-    public void Disable() => IsEnabled = false;
 }

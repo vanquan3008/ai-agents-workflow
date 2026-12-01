@@ -2,6 +2,7 @@ using System.Text.Json;
 using DevAgent.Application.Abstractions.Ai;
 using DevAgent.Application.Abstractions.Messaging;
 using DevAgent.Application.AgentRuntime.Budget;
+using DevAgent.Application.AgentRuntime.Execution;
 using DevAgent.Application.AgentRuntime.Jobs;
 using DevAgent.Application.AgentRuntime.Orchestration;
 using DevAgent.Application.AgentRuntime.Planner;
@@ -44,7 +45,7 @@ public sealed class WorkflowAndBudgetTests
         IWorkflowStep[] steps =
         [
             new StartTaskStep(source, _fx.Store, _fx.Store, _fx.Clock),
-            new PlanningStep(_fx.Store, _fx.Store, _fx.Store, _fx.Store, source, new PlannerAgent(model), new BudgetGuard(_fx.Store, model, limits), limits, _fx.Clock),
+            new PlanningStep(_fx.Store, _fx.Store, _fx.Store, _fx.Store, source, new PlannerAgent(model), new BudgetGuard(_fx.Store, model, limits), new TaskRunMonitor(_fx.Store, limits, _fx.Clock), limits, _fx.Clock),
             new PendingImplementationStep(_fx.Store, _fx.Clock),
         ];
         return new AgentOrchestrator(_fx.Store, _fx.Store, _fx.Store, _fx.Store, steps, limits, _fx.Clock, NullLogger<AgentOrchestrator>.Instance);
@@ -279,6 +280,22 @@ public sealed class WorkflowAndBudgetTests
         task.StatusReason!.ShouldContain("5/5");
         running.Status.ShouldBe(ExecutionStatus.Failed);
         running.Error!.ShouldContain("Lease hết hạn");
+    }
+
+    [Fact]
+    public async Task Dead_letter_with_the_longest_queue_error_still_marks_task_failed()
+    {
+        var task = NewTask();
+        task.StartPlanning(FixedSourceControl.HeadSha, "b", WorkflowDefinition.Default, 0, Actor.System, _fx.Clock.GetUtcNow());
+        var handler = new ProcessTaskJobHandler(Orchestrator(new ScriptedModelClient("x")), new FixedWorker(), NullLogger<ProcessTaskJobHandler>.Instance);
+
+        // The queue keeps up to 8000 characters of error history, twice the task's reason limit.
+        await handler.OnDeadLetterAsync(
+            new DeadLetterJob(Guid.NewGuid(), JobTypes.ProcessTask, JsonSerializer.Serialize(new Features.Tasks.ProcessTaskPayload(task.Id.Value)), 5, 5, new string('x', 8000)),
+            CancellationToken.None);
+
+        task.Status.ShouldBe(AgentTaskStatus.Failed);
+        task.StatusReason!.Length.ShouldBeLessThanOrEqualTo(AgentTask.MaxStatusReasonLength);
     }
 
     // ---------------- Notification outbox ----------------

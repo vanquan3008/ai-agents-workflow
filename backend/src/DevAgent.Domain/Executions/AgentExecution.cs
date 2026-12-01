@@ -8,6 +8,9 @@ namespace DevAgent.Domain.Executions;
 /// </summary>
 public sealed class AgentExecution : AggregateRoot<ExecutionId>
 {
+    /// <summary>Longest error accepted by <see cref="Fail"/>.</summary>
+    public const int MaxErrorLength = 8000;
+
     private readonly List<ToolExecution> _toolExecutions = [];
 
     private AgentExecution()
@@ -134,14 +137,11 @@ public sealed class AgentExecution : AggregateRoot<ExecutionId>
 
     public void Succeed(DateTimeOffset now) => Finish(ExecutionStatus.Succeeded, null, now);
 
-    public void Fail(string error, DateTimeOffset now) => Finish(ExecutionStatus.Failed, Guard.NotEmpty(error, "error", 8000), now);
+    public void Fail(string error, DateTimeOffset now) => Finish(ExecutionStatus.Failed, Guard.NotEmpty(error, "error", MaxErrorLength), now);
 
     public void Cancel(DateTimeOffset now) => Finish(ExecutionStatus.Cancelled, "Task bị hủy.", now);
 
     public void TimeOut(DateTimeOffset now) => Finish(ExecutionStatus.TimedOut, "Hết thời gian cho phép.", now);
-
-    public void ExceedBudget(string reason, DateTimeOffset now) =>
-        Finish(ExecutionStatus.BudgetExceeded, Guard.NotEmpty(reason, "reason", 2000), now);
 
     private void Finish(ExecutionStatus status, string? error, DateTimeOffset now)
     {

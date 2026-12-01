@@ -67,6 +67,4 @@ public sealed class AgentInstance : AggregateRoot<AgentInstanceId>
         ActiveJobs = 0;
         LastHeartbeatAt = Guard.Utc(now, "heartbeat_at");
     }
-
-    public bool IsStale(DateTimeOffset now, TimeSpan threshold) => Status != AgentInstanceStatus.Stopped && now - LastHeartbeatAt > threshold;
 }

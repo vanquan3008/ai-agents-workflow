@@ -3,9 +3,7 @@ using DevAgent.Application.AgentRuntime.Steps;
 using DevAgent.Application.Common;
 using DevAgent.Application.Options;
 using DevAgent.Domain.Common;
-using DevAgent.Domain.Executions;
 using DevAgent.Domain.Executions.Repositories;
-using DevAgent.Domain.Repositories;
 using DevAgent.Domain.Repositories.Repositories;
 using DevAgent.Domain.Tasks;
 using DevAgent.Domain.Tasks.Repositories;
@@ -16,7 +14,7 @@ namespace DevAgent.Application.AgentRuntime.Orchestration;
 
 internal sealed partial class AgentOrchestrator(
     ITaskRepository tasks,
-    ICodeRepositoryRepository repositories,
+    ICodeRepositoryStore repositories,
     IExecutionRepository executions,
     IUnitOfWork unitOfWork,
     IEnumerable<IWorkflowStep> steps,
@@ -72,7 +70,7 @@ internal sealed partial class AgentOrchestrator(
         catch (IntegrationNotConfiguredException ex)
         {
             LogIntegrationMissing(logger, taskId, ex.Message);
-            task.Block(ex.Message, StepActors.Orchestrator, clock.GetUtcNow());
+            task.Block(TextLimits.Truncate(ex.Message, AgentTask.MaxStatusReasonLength), StepActors.Orchestrator, clock.GetUtcNow());
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
     }
